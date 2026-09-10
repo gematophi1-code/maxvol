@@ -25,3 +25,8 @@ def resolve_and_download(url: str) -> tuple[dict, str]:
         info = ydl.extract_info(url, download=True)
         filepath = ydl.prepare_filename(info)
         return info, filepath
+
+def get_title(url: str) -> str:
+    with yt_dlp.YoutubeDL(YDL_OPTS) as ydl:
+        info = ydl.extract_info(url, download=False)
+        return info.get("title", url)
