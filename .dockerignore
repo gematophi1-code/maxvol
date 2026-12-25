@@ -1,0 +1,17 @@
+*
+# Host panel and Telegram credentials stay outside the image.
+vps.py
+.panel.env
+!requirements.txt
+!audio.py
+!youtube_session.py
+!bot.py
+!monitor.py
+!monitor.html
+!spotify.py
+!vk_music.py
+!usage_stats.py
+!resources.py
+!recovery.py
+!docker-entrypoint.sh
+!Dockerfile

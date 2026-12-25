@@ -1,0 +1,17 @@
+[Unit]
+Description=MAXVOL local VPS control panel
+After=docker.service network-online.target
+Wants=docker.service
+
+[Service]
+User=maxvol
+WorkingDirectory=/opt/maxvol
+ExecStart=/opt/maxvol/.venv/bin/python -u launcher.py --server
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

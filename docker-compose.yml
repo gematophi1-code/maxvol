@@ -1,0 +1,57 @@
+services:
+  bot:
+    image: maxvol-bot:latest
+    build: .
+    env_file: .env
+    environment:
+      YTDLP_POT_URL: http://bgutil:4416
+      FFMPEG_PATH: ffmpeg
+      MONITOR_CONTAINER: "1"
+      MONITOR_PORT: "8765"
+    ports:
+      - "127.0.0.1:${MONITOR_PORT:-8765}:8765"
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    mem_limit: 2400m
+    pids_limit: 384
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/status', timeout=4).close()"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      - bgutil
+    volumes:
+      - monitor_logs:/app/logs
+      - music_cache:/app/downloads
+      # куки запасного аккаунта YouTube (необязательно, см. DEPLOY.md)
+      - ./secrets:/app/secrets:ro
+      - type: bind
+        source: ./.youtube/shared
+        target: /app/.youtube/shared
+        read_only: true
+        bind:
+          create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Сервис PO-токенов: помогает yt-dlp проходить проверку YouTube «Sign in to confirm you're not a bot»
+  bgutil:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    init: true
+    restart: unless-stopped
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}
+
+volumes:
+  monitor_logs:
+  music_cache:

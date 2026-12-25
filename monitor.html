@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="ru" data-control="off">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAXVOL · Мониторинг</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101419;color:#eef3f6;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1100px,93%);margin:32px auto}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+b{letter-spacing:2px;font-size:20px}b i{color:#74ebc1;font-style:normal}small,footer,aside,time{color:#9eafbf;font-size:13px}
+h1{font-size:clamp(24px,4vw,36px);letter-spacing:-1px;margin:26px 0 16px}h2{font-size:17px;margin:0}
+section,article{background:#191f27;border:1px solid #2b3441;border-radius:15px;padding:20px}section{margin:14px 0}
+#cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}strong{display:block;font-size:29px;font-weight:600;margin-top:8px}
+#status,button{padding:7px 13px;border-radius:20px;background:#25323b;color:#b6c4d2;font:inherit;border:0}
+#status.good,button[aria-pressed=true]{color:#74ebc1;background:#183c34}#status.bad,.error{color:#ff998b}
+button{cursor:pointer;font-size:13px}button:hover{outline:1px solid #74ebc1}
+svg{position:relative;display:block;width:100%;height:100%;overflow:visible}
+#plot{position:relative;height:160px;margin:30px 28px 36px 36px}
+#plot small{position:absolute;font-size:12px}
+#y small{right:0;width:100%;border-top:1px solid #303944}
+#y em{position:absolute;right:calc(100% + 10px);transform:translateY(-55%);font-style:normal}
+#x small{top:105%;transform:translateX(-50%)}
+#controls{display:none}html[data-control=on] #controls{display:flex}
+#youtube{display:none}html[data-control=on] #youtube{display:block}
+#youtube small{display:block;margin-top:6px}
+#ytActions{display:flex;flex-wrap:wrap;gap:6px}
+#ytLoad{color:#74ebc1}#ytRemove{color:#ffa799}
+#start{background:#74ebc1;color:#10221e;font-weight:600}
+#stop{color:#ffa799}button:disabled{opacity:.42;cursor:default}
+#actions{display:flex;flex-wrap:wrap;gap:8px}#msg{color:#ffa799}
+#events{margin-top:16px;max-height:360px;overflow:auto}#events div{display:flex;gap:18px;padding:11px 0;border-top:1px solid #2b3441;align-items:baseline}
+time{white-space:nowrap}footer{margin-top:18px}.offline #cards,.offline #chart{opacity:.42}
+@media(max-width:720px){#cards{grid-template-columns:1fr 1fr}article,section{padding:14px}strong{font-size:23px}#events div{gap:9px;font-size:13px}main{margin:16px auto}}
+nav{display:flex;gap:8px;margin:22px 0 12px;border-bottom:1px solid #303944}
+nav a{padding:10px 16px;text-decoration:none;color:#9eafbf;border-bottom:2px solid transparent}
+nav a[aria-current=page]{color:#74ebc1;border-color:#74ebc1}
+#growthStats,#summary,.pair{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.pair{grid-template-columns:1fr 1fr}.pair section{min-width:0;margin-bottom:0}
+#period{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+.meter{background:#2b3441;height:8px;border-radius:6px;overflow:hidden;margin-top:6px}
+.meter div{height:100%;border-radius:6px}
+.rank{margin-top:16px}.rank .row{gap:4px}
+.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;margin:10px 0}
+th,td{text-align:right;border-bottom:1px solid #303944;padding:10px 8px}
+th{font-size:13px;font-weight:400;color:#9eafbf}th:first-child,td:first-child{text-align:left}
+#insight{color:#74ebc1;margin:4px 0 16px}
+.bars{height:150px;display:flex;align-items:end;gap:3px;margin:22px 0 6px;border-bottom:1px solid #394550}
+.bars div{background:#74ebc1;flex:1;min-width:1px;border-radius:3px 3px 0 0}
+.bars div:hover,.bars div:focus{background:white}
+#quality .row{padding:10px 0;border-bottom:1px solid #303944}
+@media(max-width:720px){#growthStats,#summary{grid-template-columns:1fr 1fr}.pair{grid-template-columns:1fr}.bars{gap:1px}}
+#machine{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:18px;margin:18px 0}
+#machine strong{font-size:23px}
+#machine .meter{margin:8px 0}
+#incident,#ytWarning{padding:12px 16px;background:#472829;color:#ffc6bc;border-radius:12px;margin:14px 0}
+#tools{display:flex;flex-wrap:wrap;gap:8px}
+#ops .row+.row{border-top:1px solid #303944;padding-top:14px;margin-top:14px}
+#ops input{font:inherit;background:#101419;border:1px solid #465869;color:inherit;padding:6px 12px;border-radius:9px;width:10em}
+#ops small{display:block;margin-top:5px}#install{background:#183c34;color:#74ebc1}
+</style>
+<main>
+<header><b><i>▥</i> MAXVOL</b><span id="status" role="status">Подключение…</span></header>
+<div id="incident" role="alert" hidden></div>
+<div id="ytWarning" role="alert" hidden></div>
+<nav><a href="#overview" id="overviewLink">Мониторинг</a><a href="#analytics" id="usageLink">Аналитика</a><a href="#growth" id="growthLink">Рост</a></nav>
+<div id="overview">
+<section class="row" id="controls"><div><h2>Управление ботом</h2><small id="note">Проверяю процесс…</small></div>
+<div id="actions"><button id="start" disabled>▶ Запустить</button><button id="restart" disabled>↻ Перезапустить</button><button id="stop" disabled>■ Остановить</button></div></section>
+<div id="msg" role="alert"></div>
+<section id="ops" hidden>
+ <div class="row"><div><h2>Версия бота · <span id="currentVersion">—</span></h2>
+ <small id="previousVersion"></small></div>
+ <div class="row"><button id="update" disabled>Собрать из файлов VPS</button><button id="rollback" disabled>Откатить</button></div></div>
+ <div class="row"><div><h2>Релиз GitHub</h2><small>Укажите опубликованный тег. Панель проверит подключение к Discord.</small></div>
+ <div class="row"><input id="version" aria-label="Версия GitHub" placeholder="v1.0.0" maxlength="40" autocomplete="off"><button id="install" disabled>Установить релиз</button></div></div>
+ <small id="lastRelease" role="status"></small>
+ <div class="row"><div><h2 id="guard">Контроль зависаний</h2><small id="tgState"></small></div>
+ <button id="telegram" disabled>Проверить Telegram</button></div>
+</section>
+<section id="youtube">
+ <div class="row"><div><h2>Авторизация YouTube</h2><small id="ytState">Проверяю файл…</small></div>
+ <div id="ytActions">
+  <input type="file" id="ytFile" accept=".txt,text/plain" hidden>
+  <button id="ytLoad" disabled>Загрузить cookies</button>
+  <button id="ytCheck" disabled>Проверить вход</button>
+  <button id="ytRemove" disabled>Удалить</button>
+ </div></div>
+ <small>Файл Netscape (.txt) только для youtube.com, до 128 КиБ. Используйте отдельный аккаунт. Файл даёт доступ к сессии.</small>
+ <small id="ytLegacy"></small>
+ <small id="ytAuto"></small>
+ <small>Автопроверка каждый час. <button id="ytAlerts">Включить уведомления</button></small>
+ <small id="ytResult" role="status"></small>
+</section>
+<div class="row"><h1>Состояние бота</h1><aside id="up"></aside></div>
+<div id="cards"></div>
+<section><div class="row"><h2 id="machineTitle">Ресурсы</h2><div id="tools"><button id="alerts">Включить уведомления</button><button id="backup">Скачать копию аналитики</button></div></div>
+<div id="machine"></div><small id="capacity">Ожидание показателей…</small></section>
+<section id="chart"><div class="row"><h2>Активность</h2><small><span style="color:#74ebc1">● Воспроизведение</span>　<span style="color:#a7a5ff">● Загрузки</span></small></div>
+<div id="plot"><div id="y"></div><div id="x"></div>
+<svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-label="Количество воспроизведений и загрузок по местному времени">
+<polyline id="playing" stroke="#74ebc1" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"/>
+<polyline id="active" stroke="#a7a5ff" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"/>
+</svg></div><div class="row"><small id="span"></small><small id="peak"></small></div></section>
+<section><div class="row"><h2>Журнал событий</h2><div><button id="all" aria-pressed="true">Все</button> <button id="errors" aria-pressed="false">Только ошибки</button></div></div>
+<div id="events"></div></section>
+</div>
+<div id="analytics" hidden>
+<div class="row"><h1 id="reportTitle">Аналитика</h1><div id="period">
+<button data-days="1">Сегодня</button><button data-days="7" aria-pressed="true">7 дней</button>
+<button data-days="30">30 дней</button><button data-days="90">90 дней</button></div></div>
+<aside id="range"></aside><div id="insight" role="status"></div>
+<div id="growth" hidden>
+<section><h2 id="serverTotal">Серверов сейчас —</h2><small>За период учитываются добавления и удаления бота, пока он онлайн. Повторные установки считаются отдельно.</small></section>
+<div id="growthStats"></div>
+<div class="pair">
+<section><h2>Добавления по дням</h2><div class="bars" id="joinsPlot"></div><p id="joinsInfo"></p></section>
+<section><h2>Удаления по дням</h2><div class="bars" id="leavesPlot"></div><p id="leavesInfo"></p></section>
+</div>
+<section><h2>Как слушают музыку</h2><p id="sessionStats"></p><small>Сессия учитывается в день завершения через стоп, выход или тайм-аут. Паузы исключены. Вызовы /invite не равны установкам.</small></section>
+</div>
+<div id="details"><div id="summary"></div>
+<div class="pair">
+<section><h2>Выбор источника</h2><small>Одна поддерживаемая ссылка — один запрос</small><div id="sources"></div></section>
+<section><h2>Принятые треки</h2><small>Учитывается каждый трек из списков и альбомов</small><div id="tracks"></div></section>
+</div>
+<section><h2>Надёжность источников</h2>
+<div class="tablewrap"><table><thead><tr><th>Источник</th><th>Ошибки разбора</th><th>Попытки загрузки</th><th>Сбои загрузки</th><th>Успешно</th><th>Среднее время</th></tr></thead><tbody id="reliability"></tbody></table></div>
+<small>Включены предзагрузки и повторные попытки. Время считается по успешным загрузкам. Spotify учитывается по исходной ссылке. Резервные загрузки для Яндекса и VK учитываются у YouTube.</small></section>
+<div class="pair">
+<section><h2>Когда заказывают музыку</h2><small>Запросы по часам · МСК</small>
+<div class="bars" id="hours"></div><div class="row"><small>00</small><small>06</small><small>12</small><small>18</small><small>23</small></div><p id="hourInfo"></p></section>
+<section><h2>Динамика запросов</h2><small>По дням · сегодняшний день ещё не завершён</small>
+<div class="bars" id="daily"></div><div class="row"><small id="firstDay"></small><small>Сегодня</small></div><p id="dayInfo"></p></section>
+</div>
+<div class="pair"><section><h2>Популярность команд</h2><small>Все вызовы, включая отклонённые</small><div id="commands"></div></section>
+<section><h2>Пропуски и восстановление</h2>
+<p id="skipSummary"></p>
+<div id="skipReasons"></div>
+<p id="retryStats"></p>
+<small>Причины относятся к исходному треку. Сбой предзагрузки сам по себе не считается пропуском. Подбор на YouTube учитывается при успешной загрузке файла.</small></section>
+<section><h2>Очередь и воспроизведение</h2><div id="quality"></div><p><small>Готовность к переходу показывает, как часто следующий файл уже был в кэше к моменту смены трека.</small></p></section></div>
+</div><p><small>Только суммарные счётчики за 90 дней. Без имён, идентификаторов, ссылок и названий треков.</small></p>
+</div>
+<footer><span id="stamp">Ожидание данных</span><span>Обновление каждую секунду · время местное</span></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const services={youtube:'YouTube',soundcloud:'SoundCloud',spotify:'Spotify',yandex:'Яндекс Музыка',vk:'VK Музыка'}
+const colors={youtube:'#ff8d8d',soundcloud:'#ffb676',spotify:'#74ebc1',yandex:'#ffd866',vk:'#65a6ff'}
+const fmt=n=>n.toLocaleString('ru-RU')
+const pct=(n,total)=>total?fmt(Math.round(n*1000/total)/10)+' %':'—'
+let period=7,report=null,reading=false
+function node(tag,text,cls){
+ const n=document.createElement(tag)
+ if(text!=null)n.textContent=text
+ if(cls)n.className=cls
+ return n
+}
+function rank(id,items,total){
+ const box=el(id)
+ box.replaceChildren()
+ if(!total){box.append(node('p','Пока нет данных'));return}
+ for(const [name,value,color] of items.sort((a,b)=>b[1]-a[1])){
+  const wrap=node('div',null,'rank'),row=node('div',null,'row')
+  row.append(node('span',name),node('small',fmt(value)+' · '+pct(value,total)))
+  const meter=node('div',null,'meter'),bar=node('div')
+  bar.style.width=100*value/total+'%'
+  bar.style.background=color
+  meter.append(bar)
+  wrap.append(row,meter)
+  box.append(wrap)
+ }
+}
+function bars(id,labels,values,info,unit='запросов'){
+ const box=el(id),peak=Math.max(...values)
+ box.replaceChildren()
+ const describe=i=>labels[i]+' · '+unit+' '+fmt(values[i])
+ const reset=()=>el(info).textContent=peak?'Пик · '+describe(values.indexOf(peak)):'Пока нет данных'
+ values.forEach((v,i)=>{
+  const bar=node('div')
+  bar.style.height=v?Math.max(2,100*v/peak)+'%':'1px'
+  if(!v)bar.style.background='#394550'
+  bar.title=describe(i)
+  bar.tabIndex=0
+  bar.onmouseenter=bar.onfocus=()=>el(info).textContent=describe(i)
+  bar.onmouseleave=bar.onblur=reset
+  box.append(bar)
+ })
+ reset()
+}
+function drawUsage(){
+ if(!report)return
+ const dates=Array.from({length:period},(_,i)=>new Date(Date.parse(report.today)-(period-i-1)*86400000).toISOString().slice(0,10))
+ const label=d=>d.split('-').reverse().join('.')
+ const keys=Object.keys(services),counts={}
+ const daily=dates.map(d=>{
+  const day=report.days[d]||{}
+  for(const [key,value] of Object.entries(day))counts[key]=(counts[key]||0)+value
+  return keys.reduce((n,k)=>n+(day[k]||0),0)
+ })
+ const val=k=>counts[k]||0,sum=suffix=>keys.reduce((n,k)=>n+val(k+suffix),0)
+ const requests=sum(''),accepted=sum('_tracks'),ok=sum('_ok'),attempts=ok+sum('_fail')
+ el('range').textContent=label(dates[0])+' — '+label(report.today)+' · МСК'+(report.saved?' · сохранённые данные':'')
+ const net=val('joined')-val('removed'), sessions=val('sessions')
+ el('growthStats').replaceChildren()
+ for(const [key,value] of [['Добавили',val('joined')],['Удалили',val('removed')],['Прирост',net>0?'+'+fmt(net):net],['Вызовы /invite',val('invite')]]){
+  const card=node('article')
+  card.append(node('small',key),node('strong',fmt(value)))
+  el('growthStats').append(card)
+ }
+ for(const [id,key,unit] of [['joins','joined','добавлений'],['leaves','removed','удалений']])
+  bars(id+'Plot',dates.map(label),dates.map(d=>report.days[d]?.[key]||0),id+'Info',unit)
+ el('sessionStats').textContent=sessions?'Завершено сессий: '+fmt(sessions)+' · Всего минут: '+fmt(Math.round(val('seconds')/60))+' · В среднем за сессию: '+fmt(Math.round(val('seconds')/sessions/6)/10)+' мин, треков: '+fmt(Math.round(val('session_tracks')/sessions*10)/10):'Пока нет завершённых сессий'
+ const leaders=keys.filter(k=>val(k)===Math.max(...keys.map(val)))
+ el('insight').hidden=location.hash==='#growth'&&!report.failed
+ el('insight').textContent=report.failed?'Не удалось прочитать или сохранить статистику. Проверьте журнал.':
+  !requests?'Статистика появится после первых запросов /play.':
+  leaders.length===1?'Чаще всего выбирают '+services[leaders[0]]+' · '+pct(val(leaders[0]),requests)+' запросов':
+  'Поровну запросов у '+leaders.map(k=>services[k]).join(' и ')
+ el('summary').replaceChildren()
+ for(const [title,value] of [['Запросы музыки',fmt(requests)],['Принято треков',fmt(accepted)],['Успешные загрузки',pct(ok,attempts)],['Готовность к переходу',pct(val('ready'),val('next'))]]){
+  const card=node('article')
+  card.append(node('small',title),node('strong',value))
+  el('summary').append(card)
+ }
+ for(const [id,suffix,total] of [['sources','',requests],['tracks','_tracks',accepted]]){
+  rank(id,keys.map(k=>[services[k],val(k+suffix),colors[k]]),total)
+ }
+ el('reliability').replaceChildren()
+ for(const k of keys){
+  const good=val(k+'_ok'),bad=val(k+'_fail'),row=node('tr')
+  for(const v of [services[k],val(k+'_parse'),good+bad,bad,pct(good,good+bad),good?fmt(Math.round(val(k+'_ms')/good/10)/100)+' с':'—'])row.append(node('td',v))
+  el('reliability').append(row)
+ }
+ const hours=Array.from({length:24},(_,i)=>i)
+ bars('hours',hours.map(i=>String(i).padStart(2,'0')+':00'),hours.map(i=>val('hour'+i)),'hourInfo')
+ bars('daily',dates.map(label),daily,'dayInfo')
+ el('firstDay').textContent=period===1?'':label(dates[0])
+ const commands=['play','skip','pause','resume','loop','queue','stop','join','leave','ping','invite'].filter(val)
+ rank('commands',commands.map(k=>[k==='skip'?'/next':'/'+k,val(k),'#a7a5ff']),commands.reduce((n,k)=>n+val(k),0))
+ el('skipSummary').textContent='Автоматически: '+fmt(val('auto_skip'))+' · По команде Next: '+fmt(val('skips'))
+ const reasons=[['network','Сеть или сервис'],['restricted','Ограничение доступа'],['missing','Запись недоступна'],['limit','Лимит ресурсов или размера'],['player','Плеер'],['unknown','Причина не определена']]
+ rank('skipReasons',reasons.map(([key,title])=>[title,val('skip_'+key),'#ffb676']).filter(row=>row[1]),val('auto_skip'))
+ el('retryStats').textContent='Повторных попыток при сбоях сети: '+fmt(val('retry'))+' · По кнопке: '+fmt(val('retry_click'))+' · Загрузок с YouTube взамен SoundCloud: '+fmt(val('backup_ok'))+' из '+fmt(val('backup_try'))+ ' · Яндекс напрямую: '+fmt(val('yandex_direct'))+' · Резерв YouTube для Яндекса: '+fmt(val('yandex_backup_ok'))+' из '+fmt(val('yandex_backup_try'))+' · VK напрямую: '+fmt(val('vk_direct'))+' · Резерв YouTube для VK: '+fmt(val('vk_backup_ok'))+' из '+fmt(val('vk_backup_try'))+' · Неполные плейлисты VK: '+fmt(val('vk_partial'))
+ el('quality').replaceChildren()
+ for(const [title,v] of [['Разобрано списков и альбомов','lists'],['Треков сверх лимита очереди','dropped'],['Слишком частых команд','limited'],['Неподдерживаемых ссылок','invalid'],['Запусков с повторами','starts'],['Пропусков по команде','skips'],['Ошибок плеера','errors'],['Переходов по очереди','next'],['Файл был готов заранее','ready']]){
+  const row=node('div',null,'row')
+  row.append(node('span',title),node('span',fmt(val(v))))
+  el('quality').append(row)
+ }
+}
+async function loadUsage(){
+ if(el('analytics').hidden||reading)return
+ reading=true
+ try{
+  const res=await fetch('/api/usage',{signal:AbortSignal.timeout(4000)})
+  if(!res.ok)throw Error()
+  const data=await res.json()
+  if(JSON.stringify(data)!==JSON.stringify(report)){
+   report=data
+   drawUsage()
+  }
+ }catch{
+  report=null
+  el('insight').hidden=false
+  el('insight').textContent='Аналитика недоступна. Данные могут быть устаревшими.'
+ }finally{reading=false}
+}
+for(const b of el('period').children)b.onclick=()=>{
+ period=Number(b.dataset.days)
+ for(const item of el('period').children)item.setAttribute('aria-pressed',item===b)
+ drawUsage()
+}
+function navigate(){
+ const growth=location.hash==='#growth'
+ const active=growth||location.hash==='#analytics'
+ el('growth').hidden=!growth
+ el('details').hidden=growth
+ el('reportTitle').textContent=growth?'Рост':'Аналитика'
+ el('insight').hidden=growth&&!report?.failed
+ el('growthLink').setAttribute('aria-current',growth?'page':'false')
+ el('analytics').hidden=!active
+ el('overview').hidden=active
+ el('usageLink').setAttribute('aria-current',active&&!growth?'page':'false')
+ el('overviewLink').setAttribute('aria-current',active?'false':'page')
+ loadUsage()
+}
+window.addEventListener('hashchange',navigate)
+navigate()
+setInterval(loadUsage,1000)
+let rows=[], filtering=false
+function renderLog(){
+ const list=el('events')
+ list.replaceChildren()
+ for(const item of rows){
+  if(filtering && item.level!=='error') continue
+  const div=document.createElement('div'), t=document.createElement('time')
+  t.textContent=new Date(item.time).toLocaleTimeString('ru-RU')
+  t.title=new Date(item.time).toLocaleString('ru-RU')
+  div.className=item.level
+  const body=document.createElement('span')
+  body.style.overflowWrap='anywhere'
+  if(item.title){
+   const title=document.createElement('b')
+   title.textContent=item.title
+   body.append(title,document.createElement('br'))
+  }
+  body.append(document.createTextNode(item.message))
+  div.append(t,body)
+  list.append(div)
+ }
+ if(!list.children.length) list.textContent=filtering?'Ошибок в последних событиях нет':'Событий пока нет'
+}
+for(const id of ['all','errors']) el(id).onclick=()=>{
+ filtering=id==='errors'
+ el('all').setAttribute('aria-pressed',!filtering)
+ el('errors').setAttribute('aria-pressed',filtering)
+ renderLog()
+}
+function chart(h){
+ const peak=Math.max(0,...h.flatMap(x=>[x.playing,x.active]))
+ const step=Math.max(1,Math.ceil(peak/4)), top=Math.max(1,Math.ceil(peak/step))*step
+ const end=h.at(-1)?.ts??Date.now(), start=h[0]?.ts??end, duration=end-start
+ el('y').replaceChildren()
+ for(let i=0;i<=top;i+=step){
+  const tick=document.createElement('small'),label=document.createElement('em')
+  tick.style.bottom=(100*i/top)+'%'
+  label.textContent=i
+  tick.append(label)
+  el('y').append(tick)
+ }
+ el('x').replaceChildren()
+ const count=Math.min(6,Math.floor(el('plot').clientWidth/85),Math.round(duration/1000))
+ for(let i=0;i<=count;i++){
+  const tick=document.createElement('small'),f=count?i/count:1
+  tick.style.left=(100*f)+'%'
+  tick.textContent=new Date(start+duration*f).toLocaleTimeString('ru-RU')
+  el('x').append(tick)
+ }
+ for(const k of ['playing','active']){
+  el(k).setAttribute('points',h.map(x=>[600*(x.ts-start)/Math.max(1,duration),100-100*x[k]/top].join(',')).join(' '))
+ }
+ el('span').textContent='Последние '+Math.round(duration/1000)+' с · количество операций'
+ el('peak').textContent='Пик: '+peak+' · Файлы: '+(h.at(-1)?.mb??'—')+' МиБ'
+}
+let healthy=false,downSince=0,noticed=false,quietUntil=0,server=false
+let notifyOn=localStorage.getItem('notifications')==='on'&&window.Notification?.permission==='granted'
+function alertButton(){
+ el('alerts').textContent=notifyOn?'Отключить уведомления':'Включить уведомления'
+ el('ytAlerts').textContent=el('alerts').textContent
+}
+alertButton()
+el('ytAlerts').onclick=()=>el('alerts').click()
+el('alerts').onclick=async()=>{
+ if(notifyOn)notifyOn=false
+ else if(window.Notification&&await Notification.requestPermission()==='granted')notifyOn=true
+ else el('msg').textContent='Браузер не разрешил уведомления. Предупреждения в панели останутся.'
+ localStorage.setItem('notifications',notifyOn?'on':'off')
+ alertButton()
+}
+function health(ok){
+ if(ok){
+  healthy=true
+  downSince=0
+  noticed=false
+  el('incident').hidden=true
+ }else if(healthy&&Date.now()>quietUntil){
+  downSince ||= Date.now()
+  if(Date.now()-downSince>=10000&&!noticed){
+   noticed=true
+   const text='Более 10 секунд нет связи с ботом или Discord. Проверьте процесс и соединение.'
+   el('incident').textContent=text
+   el('incident').hidden=false
+   if(notifyOn)try{new Notification('MAXVOL · сбой связи',{body:text,tag:'maxvol-status'})}catch{}
+  }
+ }
+}
+el('backup').onclick=async()=>{
+ try{
+  const res=await fetch('/api/usage')
+  if(!res.ok)throw Error()
+  const data=await res.json()
+  if(data.failed||!data.days)throw Error()
+  const a=node('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data.days)],{type:'application/json'}))
+  a.download='usage-'+data.today+'.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+  el('msg').textContent=''
+ }catch{el('msg').textContent='Не удалось получить статистику. Проверьте состояние бота.'}
+}
+function machine(d){
+ const r=d.resources
+ el('machine').replaceChildren()
+ if(!r||r.cpu==null)return
+ el('machineTitle').textContent=r.container?'Ресурсы хоста · сеть контейнера':'Ресурсы компьютера'
+ for(const [label,value,detail] of [['Процессор',r.cpu,'Загрузка CPU'],['Память',r.ram,'Доступно '+fmt(r.free_mb)+' МиБ'],['Диск',r.disk,'Свободно '+fmt(r.disk_free)+' ГиБ']]){
+  const cell=node('div'),meter=node('div',null,'meter'),bar=node('div')
+  bar.style.width=value+'%'
+  bar.style.background=value>=90?'#ff998b':value>=75?'#ffce80':'#74ebc1'
+  meter.append(bar)
+  cell.append(node('small',label),node('strong',fmt(value)+' %'),meter,node('small',detail))
+  el('machine').append(cell)
+ }
+ const net=node('div')
+ net.append(node('small','Сеть · Мбит/с'),node('strong','↓ '+fmt(r.rx)+'  ↑ '+fmt(r.tx)),node('small','Приём и передача'))
+ el('machine').append(net)
+ el('capacity').textContent='Серверов Discord: '+d.guilds+' · Активных загрузок: '+d.active+' из 4 · Ожидают: '+d.waiting
+}
+function render(d){
+ el('serverTotal').textContent='Серверов сейчас: '+(d.ready?fmt(d.guilds):'—')
+ health(d.ready)
+ machine(d)
+ el('chart').hidden=false
+ document.body.className=''
+ el('status').className=d.ready?'good':'bad'
+ el('status').textContent=d.ready?'● Discord на связи':'Discord отключён'
+ el('up').textContent='В работе '+Math.floor(d.uptime/3600)+' ч '+Math.floor(d.uptime/60)%60+' мин'
+ const h=d.history
+ const metrics=[
+ ['Голосовые каналы',d.voice],['Играет / пауза',d.playing+' / '+d.paused],['В очередях',d.queued],['Загрузки / в кэше',d.active+' / '+d.cached],
+ ['Пинг Discord',d.ping,' мс'],['Задержка цикла',d.lag,' мс'],['Средняя загрузка',d.mean,' с'],['Ошибки за сеанс',d.errors]]
+ el('cards').replaceChildren()
+ for(const [label,value,unit] of metrics){
+  const card=document.createElement('article'),title=document.createElement('small'),n=document.createElement('strong')
+  title.textContent=label
+  n.textContent=value==null?'—':value+(unit||'')
+  if(label.startsWith('Ошибки')&&value)n.className='error'
+  card.append(title,n)
+  el('cards').append(card)
+ }
+ chart(h)
+ if(JSON.stringify(rows)!==JSON.stringify(d.events)||!el('events').childNodes.length){
+  rows=d.events
+  renderLog()
+ }
+ el('stamp').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU')
+}
+const control=document.documentElement.dataset.control==='on'
+const ytStates={empty:'Файл не загружен',saved:'Файл сохранён',expired:'Сессия истекла или файл повреждён. Обновите cookies.',unreadable:'Нет доступа к файлу'}
+const ytResults={ok:'YouTube подтвердил вход. Аудиоформаты тестового ролика доступны.',
+ limited:'Вход подтверждён, но получить аудиоформаты тестового ролика не удалось.',
+ anonymous:'YouTube не распознал вход.',
+ unknown:'Не удалось подтвердить вход. Проверьте сеть и повторите проверку.',
+ unavailable:'Проверка недоступна. На VPS проверьте, что контейнер запущен и обновлён.',
+ missing:'Бот не видит действующий файл. Проверьте срок cookies и подключение каталога.'}
+let ytState='', ytBusy=false
+const ytWarnings={
+ soon:'Срок обязательных cookies YouTube истечёт в течение суток. Подготовьте новый файл.',
+ expired:'Файл YouTube повреждён или срок cookies истёк. Замените файл в панели.',
+ anonymous:'YouTube дважды не распознал вход. Обновите cookies в панели MAXVOL.'
+}
+function ytMonitor(check){
+ if(!check)return
+ const warning=ytWarnings[check.warning]||''
+ const banner=el('ytWarning')
+ banner.hidden=!warning
+ banner.textContent=warning
+ const key='maxvol-youtube-warning'
+ if(!warning)localStorage.removeItem(key)
+ else if(notifyOn&&localStorage.getItem(key)!==check.warning){
+  try{
+   new Notification('MAXVOL · YouTube · '+(server?'VPS':'Локально'),{body:warning,tag:key+location.port})
+   localStorage.setItem(key,check.warning)
+  }catch{}
+ }
+ let text=''
+ if(ytState==='saved'){
+  if(check.busy)text='Проверяю вход…'
+  else if(!check.checked)text='Ожидаю автоматическую проверку…'
+  else{
+   text=new Date(check.checked*1000).toLocaleString('ru-RU')+' · '+ytResults[check.result]
+   if(check.result==='anonymous'&&check.warning!=='anonymous')text+=' Повтор через 2 минуты.'
+  }
+ }
+ el('ytAuto').textContent=text
+ if(check.busy)for(const id of ['ytLoad','ytCheck','ytRemove'])el(id).disabled=true
+}
+function ytRender(state){
+ if(state!==ytState)el('ytResult').textContent=''
+ ytState=state
+ el('ytState').textContent=(server?'VPS':'Локально')+' · '+ytStates[state]
+ el('ytLoad').textContent=state==='empty'?'Загрузить cookies':'Заменить cookies'
+ el('ytLoad').disabled=ytBusy
+ el('ytCheck').disabled=ytBusy||state!=='saved'
+ el('ytRemove').disabled=ytBusy||state==='empty'
+}
+async function ytAction(action,file){
+ if(ytBusy)return
+ ytBusy=true
+ ytRender(ytState)
+ const feedback=el('ytResult')
+ feedback.textContent=action==='check'?'Проверяю вход и доступ к аудио…':'Сохраняю изменения…'
+ try{
+  const res=await fetch('/api/youtube/'+action,{method:'POST',headers:{'X-Maxvol':'local'},body:file,signal:AbortSignal.timeout(46000)})
+  if(!res.ok)throw Error(res.status===413?'Файл больше 128 КиБ':await res.text())
+  const data=await res.json()
+  ytRender(data.state)
+  feedback.textContent=action==='check'?'':(action==='delete'?'Файл панели удалён.':'Файл принят.')
+  el('ytAuto').textContent=ytResults[data.result]||''
+ }catch(error){feedback.textContent=error.message}
+ finally{ytBusy=false;ytRender(ytState)}
+}
+el('ytLoad').onclick=()=>el('ytFile').click()
+el('ytFile').onchange=event=>{
+ const file=event.target.files[0]
+ event.target.value=''
+ if(!file)return
+ if(file.size>131072){el('ytResult').textContent='Файл больше 128 КиБ';return}
+ if(confirm('Передать сессию YouTube '+(server?'на VPS':'локальному боту')+'? Предыдущий файл панели будет заменён.'))ytAction('upload',file)
+}
+el('ytCheck').onclick=()=>ytAction('check')
+el('ytRemove').onclick=()=>{
+ if(confirm('Удалить файл панели? Это не завершит сеанс в Google.'))ytAction('delete')
+}
+let sending=false,polling=false,ops={}
+function buttons(locked,owned,external){
+ el('ops').hidden=!server
+ el('update').disabled=el('install').disabled=locked||!ops.current
+ el('rollback').disabled=locked||!ops.previous
+ el('telegram').disabled=locked||!ops.telegram
+ if(server){
+  el('start').disabled=locked||external
+  el('stop').disabled=el('restart').disabled=locked
+  return
+ }
+ el('start').disabled=locked||owned||external
+ el('stop').disabled=el('restart').disabled=locked||!owned
+}
+for(const action of ['start','restart','stop','update','rollback','install','telegram']) el(action).onclick=async()=>{
+ const v=el('version').value.trim()
+ if(action==='install'&&!/^v[0-9]+[.][0-9]+[.][0-9]+$/.test(v)){
+  el('msg').textContent='Укажите тег в формате v1.2.3'
+  return
+ }
+ const prompt={update:'Собрать образ из текущих файлов VPS?',rollback:'Вернуть образ '+ops.previous+'?',install:'Установить '+v+' из GitHub?'}
+ if(!['start','telegram'].includes(action)&&!confirm((prompt[action]||'Продолжить?')+' Воспроизведение прервётся. Очередь сохраняется до 24 часов.'))return
+ sending=true
+ buttons(true)
+ el('msg').textContent=''
+ el('note').textContent='Выполняю команду…'
+ try{
+  const path=action==='install'?'update?version='+encodeURIComponent(v):action
+  const r=await fetch('/api/'+path,{method:'POST',headers:{'X-Maxvol':'local'}})
+  if(!r.ok)el('msg').textContent=await r.text()
+  else if(action==='telegram')el('msg').textContent='Проверочное сообщение отправлено'
+  else{
+   quietUntil=Date.now()+30000
+   healthy=action!=='stop'
+   downSince=0
+   noticed=false
+   el('incident').hidden=true
+  }
+ }catch{el('msg').textContent='Нет связи с программой запуска'}
+ finally{sending=false;refresh()}
+}
+async function refresh(){
+ if(polling||sending)return
+ polling=true
+ try{
+  const res=await fetch('/api/status',{signal:AbortSignal.timeout(4500)})
+  if(!res.ok)throw Error()
+  const result=await res.json()
+  if(sending)return
+  if(!control)return render(result)
+  server=!!result.server
+  ops=result.ops||{}
+  if(server){
+   el('currentVersion').textContent=ops.current||'—'
+   el('previousVersion').textContent=ops.previous?'Для отката · '+ops.previous:'Сохранённой версии пока нет'
+   el('lastRelease').textContent=ops.last||''
+   el('guard').textContent=ops.watchdog
+   el('tgState').textContent=!ops.telegram?'Telegram · заполните .panel.env':ops.delivered===false?'Telegram · ошибка доставки':ops.delivered?'Telegram · доставлено':'Telegram · настроен'
+  }
+  if(!ytBusy){ytRender(result.youtube);ytMonitor(result.youtubeCheck)}
+  el('ytLegacy').textContent=result.legacy?'Задан YTDLP_COOKIES. При отсутствии действующего файла панели бот использует эту настройку.':''
+  el('note').textContent=result.note
+  buttons(result.busy,result.owned,!!result.data&&!result.owned)
+  if(result.data)return render(result.data)
+  el('serverTotal').textContent='Серверов сейчас —'
+  health(false)
+  el('machine').replaceChildren()
+  el('capacity').textContent='Нет актуальных показателей'
+  document.body.className='offline'
+  el('status').className=''
+  el('status').textContent=server?'Нет данных контейнера':result.owned?'Ожидание данных':'Остановлен'
+  el('up').textContent=''
+  el('stamp').textContent='Нет актуальных данных'
+  el('cards').replaceChildren()
+  el('chart').hidden=true
+  rows=[]
+  renderLog()
+ }catch{
+  el('serverTotal').textContent='Серверов сейчас —'
+  health(false)
+  document.body.className='offline'
+  el('status').className='bad'
+  el('status').textContent='Нет связи · данные устарели'
+  buttons(true)
+ }finally{polling=false}
+}
+setInterval(refresh,1000)
+refresh()
+</script>
+</html>
