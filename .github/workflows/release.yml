@@ -2,7 +2,7 @@ name: MAXVOL
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [master, develop, 'retry/v*.*.*']
     tags: ['v*.*.*']
   workflow_dispatch:
   schedule:
@@ -10,13 +10,28 @@ on:
 permissions:
   contents: read
 
+env:
+  RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/retry/v')) }}
 jobs:
   verify:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - name: Resolve release tag
+        id: version
+        shell: bash
+        run: |
+          if [[ "$RELEASE" == true ]]; then
+            tag="${GITHUB_REF_NAME#retry/}"
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
         with:
+          ref: ${{ steps.version.outputs.ref }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -31,7 +46,7 @@ jobs:
           docker compose config -q
           docker build -t maxvol-check .
           docker run --rm --entrypoint sh maxvol-check -ec 'python -m pip check && python -c "import bot, davey, nacl, yandex_music" && ffmpeg -version && deno --version'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: maxvol-release
           path: maxvol-release.zip
@@ -40,42 +55,59 @@ jobs:
 
   publish:
     needs: verify
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: needs.verify.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       packages: write
+    env:
+      TAG: ${{ needs.verify.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
+          ref: refs/tags/${{ needs.verify.outputs.tag }}
           persist-credentials: false
-      - name: Publish version to GHCR
+      - name: Build exact tagged version
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$TAG"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --label "org.opencontainers.image.version=$TAG" --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$image" .
+      - name: Check image
+        run: docker run --rm --entrypoint sh "$IMAGE" -ec 'python -m pip check && python -c "import bot, davey, nacl, yandex_music" && deno --version && ffmpeg -version'
+      - name: Authenticate to GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push image
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
-          docker build --label "org.opencontainers.image.version=$GITHUB_REF_NAME" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$image" .
-          docker run --rm --entrypoint sh "$image" -ec 'python -m pip check && python -c "import bot, davey, nacl, yandex_music" && deno --version && ffmpeg -version'
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$image"
+          for attempt in 1 2 3; do
+            if docker push "$IMAGE" 2>push.err; then exit 0; fi
+            sleep 10
+          done
+          if grep -qiE 'permission|denied|unauthorized' push.err; then
+            echo "::error::GHCR denied packages write access"
+          fi
+          exit 1
 
   release:
-    needs: publish
+    needs: verify
+    if: needs.verify.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           name: maxvol-release
       - name: Publish deployment files and release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
         run: |
           sha256sum maxvol-release.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" maxvol-release.zip SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "MAXVOL $GITHUB_REF_NAME" \
-            --generate-notes --notes "Docker: ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$TAG" maxvol-release.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "MAXVOL $TAG" \
+            --generate-notes --notes "MAXVOL · файлы для VPS и контрольная сумма SHA-256."
