@@ -1,5 +1,8 @@
 """Host-only VPS operations. Container IDs and image names never come from the browser."""
 import asyncio
+import release_control as rc
+import tempfile
+from pathlib import Path
 from collections import deque
 from contextlib import suppress
 import re
@@ -45,9 +48,14 @@ class Operations:
         self.next_restart = 0
         self.was_running = False
         self.images = None
+        self.releases = {}
+        self.scheduled = None
+        self.switching = False
+        self.feed_error = False
 
     def status(self):
-        return dict(current=self.current, previous=self.previous, watchdog=self.message,
+        return dict(releases=self.releases, scheduled=self.scheduled[0] if self.scheduled else "",
+                    feed_error=self.feed_error, current=self.current, previous=self.previous, watchdog=self.message,
                     telegram=bool(self.token and self.chat), control=bool(self.token and self.owner),
                     polling=self.polling, delivered=self.delivery, last=self.last)
 
@@ -149,7 +157,64 @@ class Operations:
                     return
         raise web.HTTPBadGateway(text="Нет подтверждения готовности Discord или Docker")
 
-    async def deploy(self, action, version=""):
+    async def feed(self):
+        while True:
+            try:
+                async with self.panel.client.get(rc.API + "?per_page=100", timeout=ClientTimeout(total=15),
+                                                 allow_redirects=False) as response:
+                    response.raise_for_status()
+                    releases = rc.catalog(await response.json(), VERSION)
+                self.releases = releases
+                self.feed_error = False
+                seen = self.root / ".last-release"
+                newest = next(iter(releases), "")
+                if newest and self.owner and self.token:
+                    previous = seen.read_text().strip() if seen.exists() else ""
+                    if not previous or (VERSION.fullmatch(previous) and rc.number(newest) > rc.number(previous)):
+                        if await self.notify("Доступна версия " + newest + "\n" + releases[newest]["notes"],
+                                             [[{"text": "Посмотреть", "callback_data": "pick:" + newest}]]):
+                            seen.write_text(newest)
+            except Exception:
+                self.feed_error = True
+            await asyncio.sleep(1800)
+
+    async def archive(self, version):
+        try:
+            return await rc.download(self.panel.client, version, self.releases[version]["digest"])
+        except Exception:
+            raise web.HTTPBadGateway(text="Не удалось проверить архив GitHub") from None
+
+    async def panel_update(self, version):
+        if self.switching or not VERSION.fullmatch(version) or version not in self.releases:
+            raise web.HTTPConflict(text="Для панели нужен доступный релиз GitHub")
+        raw = await self.archive(version)
+        await rc.snapshot()
+        try:
+            await asyncio.to_thread(rc.stage, self.root, raw)
+        except Exception:
+            raise web.HTTPBadGateway(text="Релиз не поддерживает обновление панели или не прошёл проверку") from None
+        self.switching = True
+        asyncio.get_running_loop().call_later(2, rc.switch, self.root)
+
+    async def idle(self):
+        data = await self.panel.read()
+        return bool(data and data.get("ready") is True and data.get("voice") == 0)
+
+    async def deferred(self):
+        if not self.scheduled or not await self.idle():
+            return
+        version, initial = self.scheduled
+        if (await self.inspect())[:2] != initial:
+            self.scheduled = None
+            await self.notify("Отложенная установка отменена · контейнер изменился")
+            return
+        try:
+            await self.deploy("update", version, idle_only=True)
+        except web.HTTPException as exc:
+            self.scheduled = None
+            await self.notify("Отложенная установка отменена · " + exc.text)
+
+    async def deploy(self, action, version="", idle_only=False):
         if version and not VERSION.fullmatch(version):
             raise web.HTTPBadRequest(text="Укажите версию в формате v1.2.3")
         cid, old, state, _ = await self.inspect()
@@ -159,7 +224,21 @@ class Operations:
             target = await self.image_id(PREVIOUS)
         elif version:
             ref = REGISTRY + ":" + version
-            await self.docker("pull", ref, timeout=600)
+            try:
+                await self.docker("pull", ref, timeout=600)
+            except web.HTTPBadGateway:
+                # A private GHCR package can still be rebuilt from the verified public source.
+                raw = await self.archive(version)
+                files = ("Dockerfile", ".dockerignore", "requirements.txt", "docker-entrypoint.sh",
+                         "bot.py", "audio.py", "youtube_session.py", "spotify.py", "vk_music.py",
+                         "monitor.py", "usage_stats.py", "resources.py", "recovery.py", "monitor.html")
+                with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+                    try:
+                        rc.unpack(raw, Path(tmp), files)
+                    except Exception:
+                        raise web.HTTPBadGateway(text="Архив не совместим со сборкой") from None
+                    await self.docker("build", "--label", "org.opencontainers.image.version=" + version,
+                                      "-t", ref, tmp, timeout=600)
             target = await self.image_id(ref)
         else:
             await self.docker("build", "-q", "-t", CANDIDATE, ".", timeout=600)
@@ -170,8 +249,14 @@ class Operations:
         images = await self.docker("compose", "config", "--images", "bot")
         if CURRENT not in images.splitlines():
             raise web.HTTPConflict(text="Для переключения обновите docker-compose.yml на VPS")
+        if idle_only and not await self.idle():
+            return
+        await rc.snapshot()
+        if idle_only and not await self.idle():
+            return
         if (await self.inspect())[:3] != (cid, old, "running"):
             raise web.HTTPConflict(text="Контейнер изменился во время подготовки")
+        self.scheduled = None
         await self.docker("image", "tag", old, RESCUE)
         try:
             await self.activate(target)
@@ -241,6 +326,7 @@ class Operations:
                 try:
                     async with self.panel.lock:
                         await self.check()
+                        await self.deferred()
                     await self.alert("docker", False, "", "Контроль контейнера восстановлен")
                 except Exception as exc:
                     self.message = "Сбой контроля · " + type(exc).__name__

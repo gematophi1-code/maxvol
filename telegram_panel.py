@@ -129,6 +129,12 @@ class TelegramPanel:
             if not previous or previous == image:
                 return await self.send("Нет другой версии для отката.")
             title = "Вернуть версию " + await self.ops.label(previous)
+        elif action == "schedule":
+            title = "Установить после освобождения голосовых каналов " + version
+        elif action == "panel":
+            title = "Обновить панель и Telegram до " + version
+        elif action == "unschedule":
+            title = "Снять отложенную установку"
         elif action == "update":
             title = "Установить " + version if version else "Собрать и установить образ из файлов VPS"
         else:
@@ -138,6 +144,10 @@ class TelegramPanel:
         self.pending = (nonce, time.monotonic() + 60, action, version, cid, image, previous)
         keyboard = buttons([("Подтвердить", "yes:" + nonce), ("Отмена", "cancel")])
         warning = "При запуске очищается downloads." if action == "launch" else "Звук прервётся."
+        if action in ("schedule", "unschedule", "panel"):
+            warning = "Панель перезапустится." if action == "panel" else ""
+        if version in self.ops.releases:
+            title = self.ops.releases[version]["notes"] + "\n\n" + title
         await self.send(f"{title}?\n{warning} Подтверждение действует 60 секунд.", keyboard)
 
     async def execute(self, action, version, cid, image, previous):
@@ -154,7 +164,7 @@ class TelegramPanel:
             await self.status()
         except web.HTTPException as exc:
             # compose already notifies the owner about 5xx deployment failures.
-            if self.local or action == "restart" or exc.status < 500:
+            if self.local or action not in ("update", "rollback") or exc.status < 500:
                 await self.send(exc.text)
         except Exception:
             await self.send("Не удалось выполнить операцию. Проверьте панель MAXVOL.")
@@ -213,6 +223,23 @@ class TelegramPanel:
             await self.prepare(key)
         elif key == "update" and not version:
             await self.send("Выберите источник обновления.", UPDATES)
+        elif not self.local and key == "release":
+            rows = [[(tag, "pick:" + tag)] for tag in list(self.ops.releases)[:10]]
+            if self.ops.scheduled:
+                rows.append([("Отменить " + self.ops.scheduled[0], "unschedule")])
+            rows.append([("← Назад", "update")])
+            await self.send("Выберите релиз или отправьте тег, например v1.2.3.", buttons(*rows))
+        elif not self.local and key == "unschedule":
+            await self.prepare("unschedule")
+        elif not self.local and key.startswith(("pick:", "install:", "later:", "panel:")):
+            mode, tag = key.split(":", 1)
+            if tag not in self.ops.releases:
+                return await self.send("Список обновляется. Повторите позже.")
+            if mode == "pick":
+                return await self.send(tag + "\n" + self.ops.releases[tag]["notes"], buttons(
+                    [("Бот сейчас", "install:" + tag), ("Когда свободен", "later:" + tag)],
+                    [("Панель и Telegram", "panel:" + tag)], [("← Назад", "release")]))
+            await self.prepare({"install": "update", "later": "schedule", "panel": "panel"}[mode], tag)
         elif key == "build":
             await self.prepare("update")
         elif key == "update" and VERSION.fullmatch(version) and len(version) <= 40:

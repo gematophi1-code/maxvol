@@ -7,7 +7,7 @@ FILES = """
 bot.py audio.py spotify.py vk_music.py usage_stats.py resources.py recovery.py monitor.py
 launcher.py vps.py telegram_panel.py youtube_session.py monitor.html requirements.txt docker-compose.yml docker-entrypoint.sh
 Dockerfile .dockerignore .env.example maxvol-panel.service DEPLOY.md MONITOR.md
-snapshot_vps.py RECOVERY.md
+snapshot_vps.py RECOVERY.md release_control.py
 """.split()
 
 

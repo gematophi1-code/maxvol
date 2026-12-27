@@ -45,6 +45,8 @@ def bundle(stamp):
             if path.is_symlink() or not path.is_file() or path.stat().st_size > LIMIT:
                 raise ValueError("Invalid host file: " + name)
             z.writestr("host/" + name, path.read_bytes())
+        if (ROOT / "release_control.py").is_file():
+            z.writestr("host/release_control.py", (ROOT / "release_control.py").read_bytes())
         for name in RUNTIME:
             z.writestr("runtime/" + name, read_container(cid, name))
         for name in STATE:
@@ -77,7 +79,7 @@ def capture():
     if not data.startswith(b"age-encryption.org/v1"):
         raise ValueError("Unexpected encryption output")
     target = STORE / f"maxvol-{stamp.date()}.zip.age"
-    tmp = target.with_suffix(".tmp")
+    tmp = target.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_bytes(data)
     tmp.chmod(0o640)
     tmp.replace(target)

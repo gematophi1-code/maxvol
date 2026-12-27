@@ -16,7 +16,8 @@ HEADERS = {"Host": launcher.ADDRESS.split("//")[1], "Origin": launcher.ADDRESS, 
 
 
 @pytest.fixture
-def ops(tmp_path):
+def ops(tmp_path, monkeypatch):
+    monkeypatch.setattr(vps.rc, "snapshot", AsyncMock())
     panel = SimpleNamespace(read=AsyncMock(return_value=None), client=MagicMock())
     item = vps.Operations(panel, tmp_path)
     item.docker = AsyncMock(return_value=vps.CURRENT)
@@ -147,3 +148,48 @@ def test_offsite_backup(tmp_path):
     with pytest.raises(ValueError):
         backup.save(json.dumps(report), tmp_path)
     assert json.loads(path.read_text()) == {"2026-01-01":{"play":1}}
+
+
+async def test_backup_failure_prevents_switch(ops):
+    ops.activate = AsyncMock()
+    ops.image_id = AsyncMock(return_value=NEW)
+    vps.rc.snapshot.side_effect = web.HTTPServiceUnavailable()
+    with pytest.raises(web.HTTPServiceUnavailable):
+        await ops.deploy("update", "v1.0.0")
+    ops.activate.assert_not_awaited()
+
+
+async def test_deferred_rechecks_voice_after_backup(ops):
+    ops.activate = AsyncMock()
+    ops.image_id = AsyncMock(return_value=NEW)
+    ops.scheduled = ("v1.1.0", ("cid", OLD))
+    idle = {"ready": True, "voice": 0}
+    busy = {"ready": True, "voice": 1}
+    ops.panel.read.side_effect = [busy, idle, idle, busy, idle, idle, idle]
+    await ops.deferred()
+    vps.rc.snapshot.assert_not_awaited()
+    await ops.deferred()
+    ops.activate.assert_not_awaited()
+    assert ops.scheduled
+    await ops.deferred()
+    ops.activate.assert_awaited_once_with(NEW)
+    assert not ops.scheduled
+
+
+def test_catalog():
+    items = [{"tag_name": tag} for tag in ["v2.1.0", "v10.0.0", "v1.0.0-beta", "other"]]
+    items.append({"tag_name":"v3.0.0", "draft":True})
+    assert list(vps.rc.catalog(items, vps.VERSION)) == ["v10.0.0", "v2.1.0"]
+
+
+def test_panel_staging(tmp_path):
+    import release
+    archive = tmp_path / "source.zip"
+    release.build(archive)
+    raw = archive.read_bytes()
+    vps.rc.unpack(raw, tmp_path)
+    (tmp_path / ".env").write_text("private")
+    vps.rc.stage(tmp_path, raw)
+    assert not (tmp_path / ".panel-next/.env").exists()
+    assert (tmp_path / ".panel-next/rollback/launcher.py").is_file()
+    assert (tmp_path / ".env").read_text() == "private"

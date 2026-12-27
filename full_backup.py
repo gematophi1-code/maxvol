@@ -40,7 +40,7 @@ def verify(encrypted, key):
     with zipfile.ZipFile(BytesIO(raw)) as z:
         names = set(z.namelist())
         if (len(z.namelist()) != len(names) or not expected <= names
-                or names - expected - {"state/queues.json"}
+                or names - expected - {"state/queues.json", "host/release_control.py"}
                 or sum(f.file_size for f in z.infolist()) > 4 * LIMIT or z.testzip()):
             raise ValueError("Invalid snapshot structure")
         manifest = json.loads(z.read("manifest.json"))

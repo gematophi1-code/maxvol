@@ -3,6 +3,8 @@
 vps.py
 telegram_panel.py
 snapshot_vps.py
+release_control.py
+.maxvol-dev/
 RECOVERY.md
 backups/
 .panel.env

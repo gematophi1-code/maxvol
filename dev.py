@@ -39,6 +39,28 @@ def settings(token):
         raise ValueError("Не удалось проверить приложение в Discord.") from None
 
 
+def ask_token():
+    try:
+        import tkinter as tk
+        from tkinter import simpledialog
+    except ImportError:
+        return getpass("Токен MAXVOL DEV (скрытый ввод): ").strip()
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        value = simpledialog.askstring(
+            "MAXVOL DEV · Первый запуск",
+            "Discord Developer Portal → MAXVOL DEV → Bot → Reset Token\n"
+            "Вставьте токен тестового бота через Ctrl+V.\n"
+            "После проверки токен сохранится в .maxvol-dev/.env на этом ПК.",
+            show="*", parent=root)
+        if not value:
+            raise SystemExit("Настройка отменена.")
+        return value.strip()
+    finally:
+        root.destroy()
+
+
 def prepare(folder):
     folder.mkdir(exist_ok=True, mode=0o700)
     for name in FILES:
@@ -66,7 +88,7 @@ def main():
     first = args.setup or not token
     if first:
         print("Discord Developer Portal → MAXVOL DEV → Bot → Reset Token.")
-        token = getpass("Вставьте токен DEV правой кнопкой мыши и нажмите Enter (ввод скрыт): ").strip()
+        token = ask_token()
     app_id, owner = settings(token)
     if first:
         config.write_text("DISCORD_TOKEN=" + token + "\n", encoding="ascii")

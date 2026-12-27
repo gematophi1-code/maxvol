@@ -175,3 +175,14 @@ async def test_poll_offset(remote):
     with pytest.raises(asyncio.CancelledError):
         await remote.poll()
     assert remote.ops.telegram.await_args.args[1]["offset"] == 89
+
+
+async def test_select_release_and_schedule(remote):
+    remote.ops.releases = {"v1.1.0": {"notes": "New feature"}}
+    await remote.handle(event("pick:v1.1.0"))
+    assert "New feature" in remote.ops.telegram.await_args.args[1]["text"]
+    await remote.handle(event("later:v1.1.0"))
+    remote.panel.compose.assert_not_awaited()
+    await remote.handle(event("yes:" + remote.pending[0]))
+    await remote.job
+    remote.panel.compose.assert_awaited_once_with("schedule", "v1.1.0")

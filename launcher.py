@@ -36,6 +36,23 @@ class Supervisor:
         self.note = "Бот остановлен"
 
     async def compose(self, action, version=""):
+        if self.ops.switching:
+            raise web.HTTPConflict(text="Перезапуск панели")
+        if action == "unschedule":
+            self.ops.scheduled = None
+            self.ops.last = "Отложенная установка отменена"
+            return
+        if action == "schedule":
+            if version not in self.ops.releases:
+                raise web.HTTPBadRequest(text="Выберите релиз из списка GitHub")
+            cid, image, state, _ = await self.ops.inspect()
+            if state != "running":
+                raise web.HTTPConflict(text="Бот остановлен")
+            self.ops.scheduled = (version, (cid, image))
+            self.ops.last = "После отключения от всех голосовых каналов · " + version
+            return
+        if action == "panel":
+            return await self.ops.panel_update(version)
         if action in ("start", "update"):
             try:
                 yt.prepare(True)
@@ -195,7 +212,7 @@ class Supervisor:
             raise web.HTTPConflict(text="Дождитесь завершения операции")
         async with self.lock:
             if self.server:
-                version = request.query.get("version") if action == "update" else None
+                version = request.query.get("version") if action in ("update", "schedule", "panel") else None
                 if version is not None:
                     if not version:
                         raise web.HTTPBadRequest(text="Не задана версия")
@@ -203,7 +220,7 @@ class Supervisor:
                 else:
                     await self.compose(action)
                 return web.json_response({"ok": True})
-            if action in ("update", "rollback", "telegram"):
+            if action in ("update", "rollback", "telegram", "schedule", "unschedule", "panel"):
                 raise web.HTTPNotFound()
             await self.local_command(action)
         return web.json_response({"ok": True})
@@ -290,6 +307,8 @@ class Supervisor:
             watchers = [asyncio.create_task(self.watch_youtube())]
             if self.ops:
                 watchers.append(asyncio.create_task(self.ops.watch()))
+                if self.server:
+                    watchers.append(asyncio.create_task(self.ops.feed()))
                 if self.ops.owner and self.ops.token:
                     remote = TelegramPanel(self.ops)
                     watchers.extend([asyncio.create_task(remote.poll()), asyncio.create_task(remote.daily())])
@@ -328,7 +347,7 @@ def create_app(server=False, local_config=None):
     app.router.add_get("/api/status", supervisor.status)
     app.router.add_get("/api/usage", supervisor.usage)
     app.router.add_post("/api/youtube/{operation:upload|check|delete}", supervisor.youtube)
-    app.router.add_post("/api/{action:start|stop|restart|update|rollback|telegram}", supervisor.command)
+    app.router.add_post("/api/{action:start|stop|restart|update|rollback|telegram|schedule|unschedule|panel}", supervisor.command)
     return app
 
 
@@ -352,6 +371,9 @@ async def main(local_config=None):
         except OSError:
             print(f"Порт {PORT} недоступен. Проверьте ранее открытое окно MAXVOL.")
             raise
+        if server:
+            from release_control import mark_ready
+            mark_ready(ROOT)
         print(f"MAXVOL  {ADDRESS}  |  Для завершения нажмите Ctrl+C")
         if not server:
             webbrowser.open(ADDRESS)

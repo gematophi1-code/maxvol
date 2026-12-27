@@ -54,7 +54,10 @@ th{font-size:13px;font-weight:400;color:#9eafbf}th:first-child,td:first-child{te
 #incident,#ytWarning{padding:12px 16px;background:#472829;color:#ffc6bc;border-radius:12px;margin:14px 0}
 #tools{display:flex;flex-wrap:wrap;gap:8px}
 #ops .row+.row{border-top:1px solid #303944;padding-top:14px;margin-top:14px}
-#ops input{font:inherit;background:#101419;border:1px solid #465869;color:inherit;padding:6px 12px;border-radius:9px;width:10em}
+#ops input,#ops select{font:inherit;background:#101419;border:1px solid #465869;color:inherit;padding:6px 12px;border-radius:9px;width:10em}
+#ops #changes{flex-basis:100%;max-height:10em;overflow:auto;line-height:1.55}
+#ops .release-options{flex-wrap:wrap;gap:12px}
+#ops .release-options .row{margin:0;padding:0;border:0;flex-wrap:wrap}
 #ops small{display:block;margin-top:5px}#install{background:#183c34;color:#74ebc1}
 </style>
 <main>
@@ -70,8 +73,12 @@ th{font-size:13px;font-weight:400;color:#9eafbf}th:first-child,td:first-child{te
  <div class="row"><div><h2>Версия бота · <span id="currentVersion">—</span></h2>
  <small id="previousVersion"></small></div>
  <div class="row"><button id="update" disabled>Собрать из файлов VPS</button><button id="rollback" disabled>Откатить</button></div></div>
- <div class="row"><div><h2>Релиз GitHub</h2><small>Укажите опубликованный тег. Панель проверит подключение к Discord.</small></div>
- <div class="row"><input id="version" aria-label="Версия GitHub" placeholder="v1.0.0" maxlength="40" autocomplete="off"><button id="install" disabled>Установить релиз</button></div></div>
+ <div class="row release-options"><div><h2>Релиз GitHub</h2><small>Выберите версию или введите тег. Перед установкой создаётся резервная копия.</small></div>
+ <div class="row"><select id="versions" aria-label="Релизы GitHub"><option value="">Релизы GitHub</option></select></div>
+ <small id="changes" style="white-space:pre-wrap;overflow-wrap:anywhere"></small>
+ <div class="row"><input id="version" aria-label="Версия GitHub" placeholder="v1.0.0" maxlength="40" autocomplete="off"><button id="install" disabled>Установить релиз</button></div>
+ <div class="row"><button id="schedule" disabled>Когда бот свободен</button><button id="panel" disabled>Панель и Telegram</button></div>
+ <button id="unschedule" hidden>Отменить установку</button></div>
  <small id="lastRelease" role="status"></small>
  <div class="row"><div><h2 id="guard">Контроль зависаний</h2><small id="tgState"></small></div>
  <button id="telegram" disabled>Проверить Telegram</button></div>
@@ -513,7 +520,17 @@ el('ytRemove').onclick=()=>{
  if(confirm('Удалить файл панели? Это не завершит сеанс в Google.'))ytAction('delete')
 }
 let sending=false,polling=false,ops={}
+function showChanges(){
+ const tag=el('version').value.trim()
+ el('changes').textContent=ops.releases?.[tag]?.notes || (ops.feed_error?'GitHub недоступен':'')
+}
+el('versions').onchange=()=>{el('version').value=el('versions').value;showChanges()}
+el('version').oninput=showChanges
 function buttons(locked,owned,external){
+ el('schedule').disabled=el('panel').disabled=locked||!ops.current
+ el('unschedule').disabled=locked
+ el('unschedule').hidden=!ops.scheduled
+ el('unschedule').textContent='Отменить установку '+(ops.scheduled||'')
  el('ops').hidden=!server
  el('update').disabled=el('install').disabled=locked||!ops.current
  el('rollback').disabled=locked||!ops.previous
@@ -526,20 +543,20 @@ function buttons(locked,owned,external){
  el('start').disabled=locked||owned||external
  el('stop').disabled=el('restart').disabled=locked||!owned
 }
-for(const action of ['start','restart','stop','update','rollback','install','telegram']) el(action).onclick=async()=>{
+for(const action of ['start','restart','stop','update','rollback','install','telegram','schedule','unschedule','panel']) el(action).onclick=async()=>{
  const v=el('version').value.trim()
- if(action==='install'&&!/^v[0-9]+[.][0-9]+[.][0-9]+$/.test(v)){
+ if(['install','panel','schedule'].includes(action)&&!/^v[0-9]+[.][0-9]+[.][0-9]+$/.test(v)){
   el('msg').textContent='Укажите тег в формате v1.2.3'
   return
  }
- const prompt={update:'Собрать образ из текущих файлов VPS?',rollback:'Вернуть образ '+ops.previous+'?',install:'Установить '+v+' из GitHub?'}
- if(!['start','telegram'].includes(action)&&!confirm((prompt[action]||'Продолжить?')+' Воспроизведение прервётся. Очередь сохраняется до 24 часов.'))return
+ const prompt={panel:'Обновить панель и Telegram до '+v+' и перезапустить панель?',schedule:'Установить '+v+' после выхода из всех голосовых каналов? При перезапуске панели задание сбросится.',unschedule:'Отменить отложенную установку?',update:'Собрать образ из текущих файлов VPS?',rollback:'Вернуть образ '+ops.previous+'?',install:'Установить '+v+' из GitHub?'}
+ if(!['start','telegram'].includes(action)&&!confirm((prompt[action]||'Продолжить?')+(['schedule','unschedule','panel'].includes(action)?'':' Воспроизведение прервётся. Очередь сохраняется до 24 часов.')))return
  sending=true
  buttons(true)
  el('msg').textContent=''
  el('note').textContent='Выполняю команду…'
  try{
-  const path=action==='install'?'update?version='+encodeURIComponent(v):action
+  const path=['install','panel','schedule'].includes(action)?(action==='install'?'update':action)+'?version='+encodeURIComponent(v):action
   const r=await fetch('/api/'+path,{method:'POST',headers:{'X-Maxvol':'local'}})
   if(!r.ok)el('msg').textContent=await r.text()
   else if(action==='telegram')el('msg').textContent='Проверочное сообщение отправлено'
@@ -565,6 +582,12 @@ async function refresh(){
   server=!!result.server
   ops=result.ops||{}
   if(server){
+   const tags=Object.keys(ops.releases||{})
+   if(el('versions').dataset.tags!==tags.join(',')){
+    el('versions').dataset.tags=tags.join(',')
+    el('versions').replaceChildren(new Option('Релизы GitHub',''),...tags.map(t=>new Option(t,t)))
+   }
+   showChanges()
    el('currentVersion').textContent=ops.current||'—'
    el('previousVersion').textContent=ops.previous?'Для отката · '+ops.previous:'Сохранённой версии пока нет'
    el('lastRelease').textContent=ops.last||''
