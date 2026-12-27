@@ -38,6 +38,19 @@ def now():
     return datetime.now(MSK)
 
 
+def validated_days(report):
+    days = report["days"]
+    day = date.fromisoformat(report["today"])
+    if report["failed"] is not False or not isinstance(days, dict) or not days:
+        raise ValueError("Нет исправной статистики")
+    for key, values in days.items():
+        if date.fromisoformat(key).isoformat() != key or not isinstance(values, dict):
+            raise ValueError("Неверная дата или формат")
+        if any(k not in KEYS or type(v) is not int or v < 0 for k, v in values.items()):
+            raise ValueError("Неизвестный показатель")
+    return day, days
+
+
 class Usage:
     def __init__(self, path=Path("logs/usage.json")):
         self.path = path

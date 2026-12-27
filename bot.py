@@ -504,9 +504,7 @@ def finish_session(gid, app_id):
     return dict(embed=card, view=view)
 
 
-class AddTrack(discord.ui.Modal, title="Добавить трек"):
-    url = discord.ui.TextInput(label="Название песни или ссылка", placeholder="Кино — Группа крови или https://…")
-
+class TrackModal(discord.ui.Modal):
     def __init__(self, gid):
         super().__init__(timeout=300)
         self.gen = generation.get(gid, 0)
@@ -515,10 +513,27 @@ class AddTrack(discord.ui.Modal, title="Добавить трек"):
         if self.gen != generation.get(interaction.guild_id, 0) or not interaction.guild.voice_client:
             await interaction.response.send_message("Сеанс завершён.", ephemeral=True)
             return
+        await self.submit_track(interaction)
+
+
+class AddTrack(TrackModal, title="Добавить трек"):
+    url = discord.ui.TextInput(label="Название песни или ссылка", placeholder="Кино — Группа крови или https://…")
+
+    async def submit_track(self, interaction):
         url = self.url.value.strip()
         if await admit_command(interaction, "play", url=url):
             monitor.usage.add("play")
             await play.callback(interaction, url)
+
+
+class SearchTrack(TrackModal, title="Поиск треков"):
+    query = discord.ui.TextInput(label="Название песни или исполнитель", max_length=200,
+                                 placeholder="Кино — Группа крови")
+
+    async def submit_track(self, interaction):
+        if await admit_command(interaction, "search"):
+            monitor.usage.add("search")
+            await search.callback(interaction, self.query.value)
 
 
 class Player(discord.ui.View):
@@ -593,13 +608,20 @@ class Player(discord.ui.View):
     async def repeat_queue(self, it, button):
         await self.toggle_loop(it, LOOP_QUEUE)
 
-    @discord.ui.button(label="Добавить трек", emoji="➕", style=discord.ButtonStyle.success, row=1)
-    async def add_track(self, it, button):
+    async def open_track_modal(self, it, modal):
         voice = it.user.voice
         if not voice or voice.channel != it.guild.voice_client.channel:
             await it.response.send_message("Зайдите в голосовой канал бота.", ephemeral=True)
             return
-        await it.response.send_modal(AddTrack(it.guild_id))
+        await it.response.send_modal(modal(it.guild_id))
+
+    @discord.ui.button(label="Добавить трек", emoji="➕", style=discord.ButtonStyle.success, row=1)
+    async def add_track(self, it, button):
+        await self.open_track_modal(it, AddTrack)
+
+    @discord.ui.button(label="Поиск треков", emoji="🔍", style=discord.ButtonStyle.primary, row=1)
+    async def search_track(self, it, button):
+        await self.open_track_modal(it, SearchTrack)
 
     async def delete_panel(self):
         if self.message:

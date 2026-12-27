@@ -1,6 +1,10 @@
 *
 # Host panel and Telegram credentials stay outside the image.
 vps.py
+telegram_panel.py
+snapshot_vps.py
+RECOVERY.md
+backups/
 .panel.env
 !requirements.txt
 !audio.py

@@ -16,6 +16,16 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def isolate_youtube(monkeypatch, tmp_path_factory):
+def isolate_panel(monkeypatch, tmp_path_factory):
+    from pathlib import Path
+    import vps
+    read_config = vps.dotenv_values
+
+    def test_settings(path, **kwargs):
+        if path == Path(ROOT) / ".panel.env":
+            return {}
+        return read_config(path, **kwargs)
+
+    monkeypatch.setattr(vps, "dotenv_values", test_settings)
     import youtube_session
     monkeypatch.setattr(youtube_session, "SESSION", tmp_path_factory.getbasetemp() / "empty-session.txt")

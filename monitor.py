@@ -176,7 +176,14 @@ class Monitor:
 def snapshot(bot, queues, cache, extra_cache=None):
     clients = list(bot.voice_clients)
     ping = bot.latency
-    return dict(ready=bot.is_ready(), voice=len(clients), guilds=len(getattr(bot, "guilds", [])),
+    listeners = 0
+    for client in clients:
+        if client.is_playing() and client.channel:
+            for member in client.channel.members:
+                voice = member.voice
+                if not member.bot and voice and not voice.deaf and not voice.self_deaf:
+                    listeners += 1
+    return dict(listeners=listeners, ready=bot.is_ready(), voice=len(clients), guilds=len(getattr(bot, "guilds", [])),
                 playing=sum(c.is_playing() for c in clients),
                 paused=sum(c.is_paused() for c in clients),
                 queued=sum(map(len, queues.values())), cached=len(cache) + len(extra_cache or {}),

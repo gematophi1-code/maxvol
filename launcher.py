@@ -6,12 +6,14 @@ import sys
 import time
 import webbrowser
 from pathlib import Path
+from types import SimpleNamespace
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from usage_stats import Usage
 from dotenv import dotenv_values
 import youtube_session as yt
 from vps import Operations
+from telegram_panel import TelegramPanel
 
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
@@ -20,9 +22,12 @@ ADDRESS = f"http://{HOST}:{PORT}"
 
 
 class Supervisor:
-    def __init__(self, server=False):
+    def __init__(self, server=False, local_config=None):
         self.server = server
         self.ops = Operations(self, ROOT) if server else None
+        if not server and local_config is not None:
+            from telegram_local import LocalOperations
+            self.ops = LocalOperations(self, ROOT, local_config)
         self.proc = None
         self.lock = asyncio.Lock()
         self.youtube_lock = asyncio.Lock()
@@ -199,19 +204,24 @@ class Supervisor:
                 return web.json_response({"ok": True})
             if action in ("update", "rollback", "telegram"):
                 raise web.HTTPNotFound()
-            if action != "start":
-                await self.stop()
-            if action != "stop" and not self.running():
-                if await self.read():
-                    raise web.HTTPConflict(text="Уже запущен внешний экземпляр")
-                if not (os.getenv("DISCORD_TOKEN") or dotenv_values(ROOT / ".env").get("DISCORD_TOKEN")):
-                    raise web.HTTPBadRequest(text="Задайте DISCORD_TOKEN в .env")
-                self.proc = await asyncio.create_subprocess_exec(
-                    sys.executable, "-u", "bot.py", cwd=ROOT, stdin=asyncio.subprocess.PIPE,
-                    env=dict(os.environ, MAXVOL_LAUNCHED="1", MONITOR_PORT=str(self.port),
-                             MONITOR_CONTAINER="0"))
-                self.note = "Запуск · ожидание Discord"
+            await self.local_command(action)
         return web.json_response({"ok": True})
+
+    async def local_command(self, action):
+        if self.server or action not in ("start", "restart", "stop"):
+            raise web.HTTPNotFound()
+        if action != "start":
+            await self.stop()
+        if action != "stop" and not self.running():
+            if await self.read():
+                raise web.HTTPConflict(text="Уже запущен внешний экземпляр")
+            if not (os.getenv("DISCORD_TOKEN") or dotenv_values(ROOT / ".env").get("DISCORD_TOKEN")):
+                raise web.HTTPBadRequest(text="Задайте DISCORD_TOKEN в .env")
+            self.proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-u", "bot.py", cwd=ROOT, stdin=asyncio.subprocess.PIPE,
+                env=dict(os.environ, MAXVOL_LAUNCHED="1", MONITOR_PORT=str(self.port),
+                         MONITOR_CONTAINER="0"))
+            self.note = "Запуск · ожидание Discord"
 
     async def read(self):
         try:
@@ -225,15 +235,26 @@ class Supervisor:
             pass
         return None
 
-    async def usage(self, request):
-        headers = {"Cache-Control": "no-store"}
+    async def read_usage(self):
         try:
             async with self.client.get(f"http://{HOST}:{self.port}/api/usage",
                                        allow_redirects=False) as response:
                 if response.status == 200:
-                    return web.json_response(await response.json(), headers=headers)
+                    return await response.json()
         except (ClientError, asyncio.TimeoutError, ValueError):
             pass
+        if not self.server and self.ops and not self.running():
+            saved = Usage(ROOT / "logs/usage.json")
+            await asyncio.to_thread(saved.load)
+            if saved.days:
+                return dict(**saved.report(), saved=True)
+        return None
+
+    async def usage(self, request):
+        headers = {"Cache-Control": "no-store"}
+        report = await self.read_usage()
+        if report is not None:
+            return web.json_response(report, headers=headers)
         if self.server:
             raise web.HTTPServiceUnavailable(text="Нет связи с аналитикой контейнера")
         saved = Usage(ROOT / "logs/usage.json")
@@ -256,7 +277,7 @@ class Supervisor:
         session, check = self.youtube_status()
         return web.json_response(dict(data=data, owned=running, note=note, server=self.server,
                                       youtube=session, youtubeCheck=check, legacy=self.legacy,
-                                      ops=self.ops.status() if self.server else None, busy=self.lock.locked()), headers={"Cache-Control": "no-store"})
+                                      ops=self.ops.status() if self.ops else None, busy=self.lock.locked()), headers={"Cache-Control": "no-store"})
 
     async def lifecycle(self, app):
         self.live = False
@@ -266,8 +287,11 @@ class Supervisor:
             raise ValueError("Укажите другой MONITOR_PORT в .env, например 8765")
         async with ClientSession(timeout=ClientTimeout(total=.8)) as self.client:
             watchers = [asyncio.create_task(self.watch_youtube())]
-            if self.server:
+            if self.ops:
                 watchers.append(asyncio.create_task(self.ops.watch()))
+                if self.ops.owner and self.ops.token:
+                    remote = TelegramPanel(self.ops)
+                    watchers.extend([asyncio.create_task(remote.poll()), asyncio.create_task(remote.daily())])
             try:
                 yield
             finally:
@@ -286,9 +310,9 @@ async def local(request, handler):
     return response
 
 
-def create_app(server=False):
+def create_app(server=False, local_config=None):
     app = web.Application(middlewares=[local], client_max_size=yt.LIMIT)
-    supervisor = Supervisor(server)
+    supervisor = Supervisor(server, local_config)
     app.cleanup_ctx.append(supervisor.lifecycle)
 
     async def index(request):
@@ -304,9 +328,19 @@ def create_app(server=False):
     return app
 
 
-async def main():
+async def main(local_config=None):
     server = "--server" in sys.argv
-    runner = web.AppRunner(create_app(server), access_log=None)
+    if local_config is not None:
+        async with ClientSession() as client:
+            check = Operations(SimpleNamespace(client=client), ROOT, local_config)
+            me = await check.telegram("getMe", {})
+            if not me:
+                raise SystemExit("Проверьте токен и подключение к Telegram.")
+            chat = await check.telegram("getChat", {"chat_id": check.owner})
+            if not chat or chat.get("type") != "private" or chat.get("id") != check.owner:
+                raise SystemExit("Проверьте ID и отправьте /start в личный чат своего Telegram-бота.")
+            print(f"Telegram · отправьте /start боту @{me['username']}. Не закрывайте это окно.")
+    runner = web.AppRunner(create_app(server, local_config), access_log=None)
     await runner.setup()
     try:
         try:
@@ -324,6 +358,12 @@ async def main():
 
 if __name__ == "__main__":
     try:
-        asyncio.run(main())
+        if "--telegram" in sys.argv and "--server" not in sys.argv:
+            from telegram_local import ask_config
+            settings = ask_config()
+            if settings:
+                asyncio.run(main(settings))
+        else:
+            asyncio.run(main())
     except KeyboardInterrupt:
         pass

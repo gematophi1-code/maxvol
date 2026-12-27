@@ -569,11 +569,17 @@ async function refresh(){
    el('previousVersion').textContent=ops.previous?'Для отката · '+ops.previous:'Сохранённой версии пока нет'
    el('lastRelease').textContent=ops.last||''
    el('guard').textContent=ops.watchdog
-   el('tgState').textContent=!ops.telegram?'Telegram · заполните .panel.env':ops.delivered===false?'Telegram · ошибка доставки':ops.delivered?'Telegram · доставлено':'Telegram · настроен'
+   const mode=!ops.control?'только уведомления':ops.polling===false?'ошибка приёма команд':ops.polling?'управление подключено':'подключение…'
+   const delivery=ops.delivered===false?' · ошибка доставки':ops.delivered?' · доставлено':''
+   el('tgState').textContent=!ops.telegram?'Telegram · заполните .panel.env':'Telegram · '+mode+delivery
   }
   if(!ytBusy){ytRender(result.youtube);ytMonitor(result.youtubeCheck)}
   el('ytLegacy').textContent=result.legacy?'Задан YTDLP_COOKIES. При отсутствии действующего файла панели бот использует эту настройку.':''
   el('note').textContent=result.note
+  if(!server&&ops.control){
+   const tg=ops.polling===false?'ошибка соединения':ops.polling?'подключён':'ожидает /start'
+   el('note').textContent+=' · Telegram '+tg
+  }
   buttons(result.busy,result.owned,!!result.data&&!result.owned)
   if(result.data)return render(result.data)
   el('serverTotal').textContent='Серверов сейчас —'

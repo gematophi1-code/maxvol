@@ -16,6 +16,9 @@ logs/
 maxvol-release.zip
 maxvol-release-*.zip
 .panel.env
+.telegram-report*
 backups/
+*.zip.age
+recovery.key
 audio-load.json
 test_track.mp3

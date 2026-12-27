@@ -13,6 +13,7 @@ async def test_panel_and_private_log(tmp_path, monkeypatch):
     monkeypatch.setenv("MONITOR_PORT", "0")
     m = Monitor()
     client = Mock()
+    client.channel.members = []
     client.is_playing.return_value = True
     client.is_paused.return_value = False
     bot = SimpleNamespace(voice_clients=[client], latency=float("nan"), is_ready=lambda: True)

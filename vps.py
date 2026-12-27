@@ -18,12 +18,23 @@ IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 class Operations:
-    def __init__(self, supervisor, root):
+    local = False
+
+    def __init__(self, supervisor, root, cfg=None):
         self.panel = supervisor
         self.root = root
-        cfg = dotenv_values(root / ".panel.env", interpolate=False)
+        if cfg is None:
+            cfg = dotenv_values(root / ".panel.env", interpolate=False)
         self.token = cfg.get("TELEGRAM_BOT_TOKEN")
-        self.chat = cfg.get("TELEGRAM_CHAT_ID")
+        # A legacy notification destination never grants administrative access.
+        owner = cfg.get("TELEGRAM_OWNER_ID", "")
+        self.owner = int(owner) if re.fullmatch(r"[1-9][0-9]{0,15}", owner or "") else None
+        chat = cfg.get("TELEGRAM_CHAT_ID", "")
+        if "TELEGRAM_OWNER_ID" in cfg:
+            self.chat = str(self.owner) if self.owner else None
+        else:
+            self.chat = chat if re.fullmatch(r"[1-9][0-9]{0,15}", chat or "") else None
+        self.polling = None
         self.delivery = None
         self.current = self.previous = ""
         self.message = "Проверяю контейнер"
@@ -37,20 +48,33 @@ class Operations:
 
     def status(self):
         return dict(current=self.current, previous=self.previous, watchdog=self.message,
-                    telegram=bool(self.token and self.chat), delivered=self.delivery, last=self.last)
+                    telegram=bool(self.token and self.chat), control=bool(self.token and self.owner),
+                    polling=self.polling, delivered=self.delivery, last=self.last)
 
-    async def notify(self, message):
+    async def telegram(self, method, payload, *, form=False, timeout=8):
         if not (self.token and self.chat):
-            return False
+            return None
         try:
             async with self.panel.client.post(
-                f"https://api.telegram.org/bot{self.token}/sendMessage",
-                json={"chat_id": self.chat, "text": "MAXVOL · VPS\n" + message},
-                timeout=ClientTimeout(total=6), allow_redirects=False,
+                f"https://api.telegram.org/bot{self.token}/{method}",
+                **({"data": payload} if form else {"json": payload}),
+                timeout=ClientTimeout(total=timeout), allow_redirects=False,
             ) as response:
-                self.delivery = response.status == 200 and (await response.json()).get("ok") is True
+                if response.status == 200:
+                    body = await response.json()
+                    if body.get("ok") is True:
+                        return body.get("result", True)
         except (ClientError, asyncio.TimeoutError, ValueError, AttributeError, OSError):
-            self.delivery = False
+            pass  # Telegram URLs contain the token. Never log the exception.
+        return None
+
+    async def notify(self, message, keyboard=None):
+        location = "Компьютер" if self.local else "VPS"
+        data = {"chat_id": self.chat, "text": f"MAXVOL · {location}\n" + message,
+                "protect_content": True, "link_preview_options": {"is_disabled": True}}
+        if keyboard:
+            data["reply_markup"] = {"inline_keyboard": keyboard}
+        self.delivery = bool(await self.telegram("sendMessage", data))
         return self.delivery
 
     async def alert(self, key, failed, problem, recovery):

@@ -97,6 +97,45 @@ async def test_add_track_modal(env):
     assert b.controls[GUILD_ID] is view
 
 
+async def test_search_track_modal(env):
+    await b.play.callback(env.interaction(), URL1)
+    view = b.controls[GUILD_ID]
+    assert view.children[view.children.index(view.add_track) + 1] is view.search_track
+    assert view.search_track.row == view.add_track.row
+    denied = await click(env, view, view.search_track, False)
+    denied.response.send_modal.assert_not_awaited()
+    it = await click(env, view, view.search_track)
+    modal, = it.response.send_modal.await_args.args
+    modal.query._value = "  Песня  "
+    submit = env.interaction()
+    submit.guild_id = GUILD_ID
+    submit.type = b.discord.InteractionType.modal_submit
+    submit.user.id = it.user.id
+    track = b.Track(URL2, "Песня", URL2, 125)
+    with patch.object(b, "search_youtube", return_value=[track]) as lookup:
+        await modal.on_submit(submit)
+        lookup.assert_called_once_with("Песня")
+    submit.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+    reply = submit.followup.send.await_args
+    assert reply.kwargs["ephemeral"] and "Песня" in reply.args[0]
+    assert not b.queues.get(GUILD_ID)
+    choice = env.interaction()
+    choice.user.id = it.user.id
+    await reply.kwargs["view"].children[0].callback(choice)
+    assert list(b.queues[GUILD_ID]) == [track]
+    assert b.controls[GUILD_ID] is view
+
+
+async def test_search_modal_after_disconnect(env):
+    await b.play.callback(env.interaction(), URL1)
+    view = b.controls[GUILD_ID]
+    it = await click(env, view, view.search_track)
+    modal, = it.response.send_modal.await_args.args
+    b.reset_guild_state(GUILD_ID)
+    await modal.on_submit(it)
+    it.response.send_message.assert_awaited_once_with("Сеанс завершён.", ephemeral=True)
+
+
 async def test_player_buttons(env, monkeypatch):
     monkeypatch.delenv("SUPPORT_URL", raising=False)
     await b.play.callback(env.interaction(), URL1)

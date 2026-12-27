@@ -60,3 +60,22 @@ jobs:
           docker run --rm --entrypoint sh "$image" -ec 'python -m pip check && python -c "import bot, davey, nacl, yandex_music" && deno --version && ffmpeg -version'
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$image"
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: maxvol-release
+      - name: Publish deployment files and release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha256sum maxvol-release.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" maxvol-release.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "MAXVOL $GITHUB_REF_NAME" \
+            --generate-notes --notes "Docker: ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
