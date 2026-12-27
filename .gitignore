@@ -22,3 +22,5 @@ backups/
 recovery.key
 audio-load.json
 test_track.mp3
+
+.maxvol-dev/

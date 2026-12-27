@@ -62,14 +62,22 @@ INACTIVITY_CHECK_SEC = 15
 HTTP_KEEPALIVE_SEC = 120
 HTTP_WARMUP_INTERVAL_SEC = 20
 # Порт на localhost, который занимает запущенный бот, чтобы вторая копия не стартовала.
-INSTANCE_LOCK_PORT = 47613
+DEV = os.getenv("MAXVOL_DEV") == "1"
+INSTANCE_LOCK_PORT = 47614 if DEV else 47613
 MAX_QUEUE_LEN = 100
 QUEUE_SHOW_LIMIT = 20
 
 
+async def dev_access(interaction):
+    if not DEV or str(interaction.user.id) == os.getenv("MAXVOL_DEV_OWNER"):
+        return True
+    await interaction.response.send_message("MAXVOL DEV доступен только владельцу.", ephemeral=True)
+    return False
+
+
 class MusicTree(discord.app_commands.CommandTree):
     async def interaction_check(self, interaction):
-        return await admit_command(interaction)
+        return await dev_access(interaction) and await admit_command(interaction)
 
 
 class MusicBot(commands.Bot):
@@ -99,6 +107,9 @@ class MusicBot(commands.Bot):
         await super().close()
 
     async def setup_hook(self):
+        if DEV and (str(self.user.id) != os.getenv("MAXVOL_DEV_ID")
+                    or not os.getenv("MAXVOL_DEV_OWNER", "").isdecimal()):
+            raise RuntimeError("Неверное приложение MAXVOL DEV")
         if sys.platform != "win32":
             asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, lambda: spawn(self.close()))
         if os.getenv("MAXVOL_LAUNCHED") == "1":
@@ -474,6 +485,9 @@ def clock_text(seconds):
 
 
 class SupportView(discord.ui.View):
+    async def interaction_check(self, interaction):
+        return await dev_access(interaction)
+
     def __init__(self, timeout=None):
         super().__init__(timeout=timeout)
 
@@ -568,6 +582,8 @@ class Player(discord.ui.View):
                 monitor.event("Обновление кнопок плеера", exc)
 
     async def interaction_check(self, interaction):
+        if not await dev_access(interaction):
+            return False
         gid = interaction.guild_id
         if controls.get(gid) is not self or gid in skip_requested or not interaction.guild.voice_client:
             await interaction.response.send_message("Этот трек уже сменился.", ephemeral=True)

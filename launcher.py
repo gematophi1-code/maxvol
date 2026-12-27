@@ -17,7 +17,8 @@ from telegram_panel import TelegramPanel
 
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
-PORT = 8768 if "--server" in sys.argv else 8766
+DEV = os.getenv("MAXVOL_DEV") == "1"
+PORT = 8768 if "--server" in sys.argv else (8776 if DEV else 8766)
 ADDRESS = f"http://{HOST}:{PORT}"
 
 
@@ -317,6 +318,9 @@ def create_app(server=False, local_config=None):
 
     async def index(request):
         html = (ROOT / "monitor.html").read_text(encoding="utf-8-sig")
+        if DEV:
+            html = html.replace("<title>MAXVOL", "<title>MAXVOL DEV").replace(
+                "<h1>Состояние бота", "<h1>MAXVOL DEV · Состояние бота")
         return web.Response(text=html.replace('data-control="off"', 'data-control="on"'),
                             content_type="text/html")
 
