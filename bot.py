@@ -21,7 +21,7 @@ from dotenv import load_dotenv
 import spotify
 import vk_music
 from monitor import Monitor, snapshot
-from usage_stats import COMMANDS, source, now
+from usage_stats import COMMANDS, source
 from recovery import Recovery
 
 from audio import (
@@ -1174,11 +1174,6 @@ def support_link(key):
 
 
 def support_card(application_id):
-    today = now()
-    month = ("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
-             "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")[today.month - 1]
-    goal = os.getenv("SUPPORT_GOAL", "399").strip()
-    goal = int(goal) if goal.isdecimal() and len(goal) <= 9 and int(goal) else 399
     links = [(f"{amount} ₽", support_link(f"SUPPORT_URL_{amount}")) for amount in (50, 100, 200)]
     links.append(("Поддержать проект", support_link("SUPPORT_URL")))
     view = discord.ui.View(timeout=None)
@@ -1191,16 +1186,6 @@ def support_card(application_id):
         message = "Нравится MAXVOL? Поддержите проект — пригласите бота на свой сервер."
         view.add_item(discord.ui.Button(label="Пригласить MAXVOL", url=invite_url(application_id)))
     card = discord.Embed(title="MAXVOL · Поддержка проекта", description=message, colour=0xE5BC63)
-    progress = f"Цель на месяц — **{goal} ₽**"
-    total = os.getenv("SUPPORT_RAISED", "").strip()
-    if (os.getenv("SUPPORT_MONTH") == today.strftime("%Y-%m")
-            and total.isdecimal() and len(total) <= 9):
-        raised = int(total)
-        percent = min(100, raised * 100 // goal)
-        filled = percent // 5
-        bar = "█" * filled + "░" * (20 - filled)
-        progress = f"`{bar}` **{percent}%**\nСобрано **{raised} ₽** из {goal} ₽"
-    card.add_field(name=f"Аренда сервера · {month} {today.year}", value=progress)
     return card, view
 
 
