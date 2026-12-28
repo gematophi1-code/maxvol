@@ -881,23 +881,23 @@ async def test_every_join_includes_support_card(env, support_settings):
         await botmod.join.callback(it)
         it.followup.send.assert_awaited_once()
         opts = it.followup.send.await_args.kwargs
-        assert "399" in opts["embed"].fields[0].value
-        assert "%" not in opts["embed"].fields[0].value
+        assert not opts["embed"].fields
+        assert "Цель" not in opts["embed"].description
         button, = opts["view"].children
         assert "discord.com/oauth2/authorize" in button.url
     env.voice_channel.connect.assert_awaited_once()
 
 
-async def test_support_card_month_and_buttons(support_settings):
+async def test_support_card_ignores_legacy_goal_and_keeps_buttons(support_settings):
     for key in ("", "_50", "_100", "_200"):
         support_settings.setenv("SUPPORT_URL"+key, "https://example.org/pay"+key)
-    support_settings.setenv("SUPPORT_MONTH", botmod.now().strftime("%Y-%m"))
+    support_settings.setenv("SUPPORT_GOAL", "399")
+    support_settings.setenv("SUPPORT_MONTH", "2026-12")
     support_settings.setenv("SUPPORT_RAISED", "240")
     card, view = botmod.support_card(123456789)
-    assert "60%" in card.fields[0].value
-    assert len(view.children) == 4
-    support_settings.setenv("SUPPORT_MONTH", "2000-01")
-    assert "240" not in botmod.support_card(123456789)[0].fields[0].value
+    assert not card.fields
+    assert "399" not in card.description
+    assert [b.label for b in view.children] == ["50 ₽", "100 ₽", "200 ₽", "Поддержать проект"]
 
 
 async def test_play_auto_connect_no_support_card(env):
